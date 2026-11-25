@@ -121,83 +121,52 @@ int findUsbPrinters(
     return c;
 }
 
-bool PrintTSPL2(const std::string& usbDevicePath, const std::string& tsplCommands) {
-    // Открываем USB-устройство как обычный файл для записи
-    HANDLE hUsb = CreateFileA(
-            (LPCSTR) usbDevicePath.c_str(),
-            GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            nullptr,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr
-    );
-
-    if (hUsb == INVALID_HANDLE_VALUE) {
-        std::cerr << "Can not open USB port " << usbDevicePath << " . Error: " << GetLastError() << std::endl;
-        return false;
-    }
-
-    DWORD bytesWritten;
-
-    // Просто пишем текст напрямую в USB-кабель
-    if (WriteFile(hUsb, tsplCommands.c_str(), tsplCommands.length(), &bytesWritten, nullptr)) {
-        std::cout << "Wrote successfully" << std::endl;
-    }
-
-    CloseHandle(hUsb);
-    return true;
-}
-
-bool PrintTSPL(const std::string& printerName, const std::string& tsplCommands) {
+bool PrintTSPL(
+    const std::string& printerName,
+    const std::string& tsplCommands
+) {
     HANDLE hPrinter = NULL;
     DOC_INFO_1A docInfo;
     DWORD bytesWritten = 0;
 
-    // 1. Открываем принтер по его имени в Windows (например, "P1")
+    // Open printer device
     if (!OpenPrinterA((LPSTR)printerName.c_str(), &hPrinter, NULL)) {
         std::cerr << "Can not open printer. Error: " << GetLastError() << std::endl;
         return false;
     }
 
-    // 2. Заполняем структуру информации о документе
-    // Режим "RAW" обязателен — он говорит Windows передать байты в USB без изменений
+    // Create RAW document
     docInfo.pDocName = (LPSTR)"TSPL Label Job";
     docInfo.pOutputFile = NULL;
     docInfo.pDatatype = (LPSTR)"RAW";
 
-    // 3. Начинаем документ и страницу печати
+    // Start document
     if (StartDocPrinterA(hPrinter, 1, (LPBYTE)&docInfo) == 0) {
-        std::cerr << "Не удалось начать документ. Ошибка: " << GetLastError() << std::endl;
+        std::cerr << "Start print document error: " << GetLastError() << std::endl;
         ClosePrinter(hPrinter);
         return false;
     }
 
+    // Start page
     if (!StartPagePrinter(hPrinter)) {
-        std::cerr << "Не удалось начать страницу. Ошибка: " << GetLastError() << std::endl;
+        std::cerr << "Start page error: " << GetLastError() << std::endl;
         EndDocPrinter(hPrinter);
         ClosePrinter(hPrinter);
         return false;
     }
 
-    // 4. Отправляем TSPL команды напрямую в USB-порт принтера
-    BOOL success = WritePrinter(
-            hPrinter,
-            (LPVOID)tsplCommands.c_str(),
-            (DWORD)tsplCommands.length(),
-            &bytesWritten
-    );
+    // Send TSPL commands to the USB port
+    BOOL success = WritePrinter(hPrinter, (LPVOID) tsplCommands.c_str(), (DWORD) tsplCommands.length(), &bytesWritten);
 
-    // 5. Чистим за собой ресурсы
+    // Clean u[
     EndPagePrinter(hPrinter);
     EndDocPrinter(hPrinter);
     ClosePrinter(hPrinter);
 
     if (!success || bytesWritten != tsplCommands.length()) {
-        std::cerr << "Ошибка при записи данных в принтер." << std::endl;
+        std::cerr << "Error write to the printer" << std::endl;
         return false;
     }
-
     return true;
 }
 #endif
@@ -252,25 +221,35 @@ UsbPrinter::UsbPrinter(
 )
     : ctx(aCtx), name(aName)
 {
+#ifdef TARGET_WINDOWS
+    deviceHandle = INVALID_HANDLE_VALUE;
+#endif
+#ifdef TARGET_LINUX
+    deviceHandle = 0;
+#endif
     open();
 }
 
 int UsbPrinter::open()
 {
 #ifdef TARGET_WINDOWS
+    if (deviceHandle != INVALID_HANDLE_VALUE)
+        return 0; // already opened
     deviceHandle = CreateFileA(
             name.path.c_str(),
             GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
-            NULL,
+            nullptr,
             OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED,
-            NULL
+            FILE_FLAG_OVERLAPPED, // FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED
+            nullptr
     );
     if (deviceHandle == INVALID_HANDLE_VALUE)
         return -1;
 #endif
 #ifdef TARGET_LINUX
+    if (deviceHandle)
+        return 0; // already opened
     deviceHandle = libusb_open_device_with_vid_pid(ctx, name.vid, name.pid);
     if (!deviceHandle)
         return -1;
@@ -301,13 +280,17 @@ int UsbPrinter::open()
 
 void UsbPrinter::close() {
 #ifdef TARGET_WINDOWS
-    CloseHandle(deviceHandle);
-    deviceHandle = nullptr;
+    if (deviceHandle != INVALID_HANDLE_VALUE) {
+        CloseHandle(deviceHandle);
+        deviceHandle = INVALID_HANDLE_VALUE;
+    }
 #endif
 #ifdef TARGET_LINUX
-    libusb_release_interface(deviceHandle, interfaceNumber);
-    libusb_attach_kernel_driver(deviceHandle, interfaceNumber);
-    libusb_close(deviceHandle);
+    if (deviceHandle) {
+        libusb_release_interface(deviceHandle, interfaceNumber);
+        libusb_attach_kernel_driver(deviceHandle, interfaceNumber);
+        libusb_close(deviceHandle);
+    }
 #endif
 }
 
@@ -325,22 +308,7 @@ int UsbPrinter::query(
 int UsbPrinter::readProperties() {
     std::string status;
 
-    int r;
-    /*
-    // XP-365B,203,12345678
-    r = query(status, "~HI\r\n");
-    if (r)
-        return r;
-    // "\x1b!?" ""
-    r = query(status, "{STATUS}\r\n");
-    if (r)
-        return r;
-
-    r = query(status, "~!T\r\n");
-    if (r)
-        return r;
-    */
-    r = query(properties.model, cmdString(CMD_MODEL));
+    int r = query(properties.model, cmdString(CMD_MODEL));
     if (r)
         return r;
     std::string s;
@@ -362,16 +330,37 @@ int UsbPrinter::write(
 {
 #ifdef TARGET_WINDOWS
     DWORD bytesWritten;
-    if (!WriteFile(deviceHandle, buffer, (DWORD) len, &bytesWritten, nullptr))
-        return -1;
+    OVERLAPPED overlapped = { 0 };
+    overlapped.hEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr); // Manual-reset event
+    if (overlapped.hEvent == nullptr) {
+        return -2;
+    }
+    int r = 0;
+    if (!WriteFile(deviceHandle, buffer, (DWORD) len, &bytesWritten, &overlapped)) {
+        DWORD waitResult = WaitForSingleObject(overlapped.hEvent, 10000);
+        if (waitResult == WAIT_OBJECT_0) {
+            if (GetOverlappedResult(deviceHandle, &overlapped, &bytesWritten, TRUE)) {
+                // data received with delay
+            } else {
+                // error
+                r = -3;
+            }
+        } else if (waitResult == WAIT_TIMEOUT) {
+            CancelIoEx(deviceHandle, &overlapped);
+            r = -4;
+        } else
+            r = -5;
+    }
+    return r;
 #endif
 #ifdef TARGET_LINUX
     int actual_length = 0;
     unsigned int timeout_ms = 5000;
     uint8_t endpoint_out = 1;
     int r = libusb_bulk_transfer(deviceHandle, endpoint_out, (unsigned char *) buffer, len, &actual_length, timeout_ms);
+    return r;
 #endif
-    return 0;
+
 }
 
 int UsbPrinter::write(

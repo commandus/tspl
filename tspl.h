@@ -112,14 +112,4 @@ public:
     int readUsbName(std::string &retVal);
 };
 
-bool PrintTSPL2(
-    const std::string& usbDevicePath,
-    const std::string& tsplCommands
-);
-
-bool PrintTSPL(
-    const std::string& printerName,
-    const std::string& tsplCommands
-);
-
 #endif
