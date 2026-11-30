@@ -19,7 +19,7 @@ Supported PNG formats:
 
 - sRGB 8 bits per channel
 - RGB 8 bits per channel
-- grayscale 8 bits per channel. 1,2,4,8,18
+- grayscale 8 bits per channel
 
 ## Linux
 
