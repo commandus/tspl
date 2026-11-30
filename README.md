@@ -51,7 +51,21 @@ sudo udevadm trigger
 
 1 inch = 25.4mm
 
+## Third party libraries
+
+- Argtable3
+- WPNG
+
+### Argtable3
+
+[Argtable3](https://github.com/argtable/argtable3) is an open-source BSD-licensed ANSI C library that simplifies parsing GNU-style command-line options.
+
+### WPNG 
+
+WPNG is a public domain (CC0) header-only PNG library written in C99/C++11.
+
 ## References
 
 (How to send data to usb printers under Windows)[https://web.archive.org/web/20130126085547/http://peter.skarpetis.com/wiki/index.php/Usbprint.sys]
 ()[https://web.archive.org/web/20130126085547/http://blog.peter.skarpetis.com/wp-content/images/usbprint.c]
+

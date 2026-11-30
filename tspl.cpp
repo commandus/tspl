@@ -1,6 +1,4 @@
 #include "tspl.h"
-
-#include <iostream>
 #include <algorithm>
 #include <sstream>
 #include <csignal>
@@ -45,6 +43,8 @@ std::string cmdString(TSPL_COMMAND cmd) {
                 << TSPL_COMMAND_TEXT[CMD_INFORMATION] << "\",\""
                 << TSPL_COMMAND_TEXT[cmd] << "\")";
             break;
+        default:
+            break;
     }
     ss << "\r\n";
     return ss.str();
@@ -78,7 +78,7 @@ int findUsbPrinters(
     for (DWORD i = 0; SetupDiEnumDeviceInterfaces(hDevInfo, nullptr, &GUID_DEVINTERFACE_USBPRINT, i, &interfaceData); ++i) {
         // Get buffer size
         DWORD detailSize = 0;
-        SetupDiGetDeviceInterfaceDetailA(hDevInfo, &interfaceData, nullptr, 0, &detailSize, NULL);
+        SetupDiGetDeviceInterfaceDetailA(hDevInfo, &interfaceData, nullptr, 0, &detailSize, nullptr);
 
         auto detailData = (PSP_DEVICE_INTERFACE_DETAIL_DATA_A) malloc (detailSize);
         detailData->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_A);
@@ -99,18 +99,18 @@ int findUsbPrinters(
             if (std::regex_search(pathUpper, matches, reg)) {
                 SP_DEVINFO_DATA devInfoData;
                 devInfoData.cbSize = sizeof(SP_DEVINFO_DATA);
-                SetupDiGetDeviceInterfaceDetailA(hDevInfo, &interfaceData, NULL, 0, &detailSize, &devInfoData);
+                SetupDiGetDeviceInterfaceDetailA(hDevInfo, &interfaceData, nullptr, 0, &detailSize, &devInfoData);
 
                 DWORD propertyRegDataType = 0;
                 char friendlyName[256] = {0};
                 if (SetupDiGetDeviceRegistryPropertyA(hDevInfo, &devInfoData, SPDRP_FRIENDLYNAME,
-                    &propertyRegDataType, (PBYTE) friendlyName, sizeof(friendlyName), NULL)) {
+                    &propertyRegDataType, (PBYTE) friendlyName, sizeof(friendlyName), nullptr)) {
                 }
 
                 retVal.emplace_back(
                 (uint16_t) std::stoul(matches[1].str(), nullptr, 16),
                 (uint16_t) std::stoul(matches[2].str(), nullptr, 16),
-                path, friendlyName
+                path, trimSpaces(friendlyName)
                 );
                 c++;
             }
@@ -121,54 +121,6 @@ int findUsbPrinters(
     return c;
 }
 
-bool PrintTSPL(
-    const std::string& printerName,
-    const std::string& tsplCommands
-) {
-    HANDLE hPrinter = NULL;
-    DOC_INFO_1A docInfo;
-    DWORD bytesWritten = 0;
-
-    // Open printer device
-    if (!OpenPrinterA((LPSTR)printerName.c_str(), &hPrinter, NULL)) {
-        std::cerr << "Can not open printer. Error: " << GetLastError() << std::endl;
-        return false;
-    }
-
-    // Create RAW document
-    docInfo.pDocName = (LPSTR)"TSPL Label Job";
-    docInfo.pOutputFile = NULL;
-    docInfo.pDatatype = (LPSTR)"RAW";
-
-    // Start document
-    if (StartDocPrinterA(hPrinter, 1, (LPBYTE)&docInfo) == 0) {
-        std::cerr << "Start print document error: " << GetLastError() << std::endl;
-        ClosePrinter(hPrinter);
-        return false;
-    }
-
-    // Start page
-    if (!StartPagePrinter(hPrinter)) {
-        std::cerr << "Start page error: " << GetLastError() << std::endl;
-        EndDocPrinter(hPrinter);
-        ClosePrinter(hPrinter);
-        return false;
-    }
-
-    // Send TSPL commands to the USB port
-    BOOL success = WritePrinter(hPrinter, (LPVOID) tsplCommands.c_str(), (DWORD) tsplCommands.length(), &bytesWritten);
-
-    // Clean u[
-    EndPagePrinter(hPrinter);
-    EndDocPrinter(hPrinter);
-    ClosePrinter(hPrinter);
-
-    if (!success || bytesWritten != tsplCommands.length()) {
-        std::cerr << "Error write to the printer" << std::endl;
-        return false;
-    }
-    return true;
-}
 #endif
 
 UsbPrinterName::UsbPrinterName()
@@ -212,7 +164,19 @@ UsbPrinterName::UsbPrinterName(
 )
     : vid(name.vid), pid(name.pid), path(name.path), name(name.name)
 {
+}
 
+bool UsbPrinterName::operator==(
+    const std::string &cmpName
+) const {
+    std::string upperP(cmpName);
+    std::transform(upperP.begin(), upperP.end(), upperP.begin(),
+    [](unsigned char c) { return std::toupper(c); });
+
+    std::string upperName(name);
+    std::transform(upperName.begin(), upperName.end(), upperName.begin(),
+    [](unsigned char c) { return std::toupper(c); });
+    return upperP == upperName;
 }
 
 UsbPrinter::UsbPrinter(
@@ -227,7 +191,6 @@ UsbPrinter::UsbPrinter(
 #ifdef TARGET_LINUX
     deviceHandle = 0;
 #endif
-    open();
 }
 
 int UsbPrinter::open()
@@ -241,7 +204,7 @@ int UsbPrinter::open()
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             nullptr,
             OPEN_EXISTING,
-            FILE_FLAG_OVERLAPPED, // FILE_ATTRIBUTE_NORMAL, FILE_FLAG_OVERLAPPED
+            FILE_FLAG_OVERLAPPED,
             nullptr
     );
     if (deviceHandle == INVALID_HANDLE_VALUE)
@@ -302,12 +265,12 @@ int UsbPrinter::query(
     if (r)
         return r;
     delay();
-    return read(retVal);
+    r = read(retVal);
+    return r;
 }
 
 int UsbPrinter::readProperties() {
     std::string status;
-
     int r = query(properties.model, cmdString(CMD_MODEL));
     if (r)
         return r;
@@ -379,31 +342,35 @@ void UsbPrinter::delay() {
 #endif
 }
 
-int UsbPrinter::read(std::string &retVal) {
+int UsbPrinter::read(
+    std::string &retVal
+) {
     char receivedData[1024]; // 64, 512 or 1024
 #ifdef TARGET_WINDOWS
     DWORD bytesRead = 0;
     int r = 0;
     OVERLAPPED overlapped = { 0 };
+
     overlapped.hEvent = CreateEvent(nullptr, TRUE, FALSE, nullptr); // Manual-reset event
-    if (overlapped.hEvent == nullptr) {
+    if (overlapped.hEvent == nullptr)
         return -2;
-    }
+
     if (ReadFile(deviceHandle, receivedData, (DWORD) (sizeof receivedData), &bytesRead, &overlapped)) {
-        // data was in the buffer already
+        GetOverlappedResult(deviceHandle, &overlapped, &bytesRead, FALSE);
     } else {
-        DWORD waitResult = WaitForSingleObject(overlapped.hEvent, 1000);
-        if (waitResult == WAIT_OBJECT_0) {
-            if (GetOverlappedResult(deviceHandle, &overlapped, &bytesRead, TRUE)) {
-                // data received with delay
+        DWORD err = GetLastError();
+        if (err == ERROR_IO_PENDING) {
+            DWORD waitResult = WaitForSingleObject(overlapped.hEvent, 1000);
+            if (waitResult == WAIT_OBJECT_0) {
+                if (!GetOverlappedResult(deviceHandle, &overlapped, &bytesRead, FALSE)) {
+                    r = -3;
+                }
             } else {
-                // error
-                r = -3;
+                CancelIoEx(deviceHandle, &overlapped);
+                // Wait for the driver to finish aborting before stack variables are destroyed
+                GetOverlappedResult(deviceHandle, &overlapped, &bytesRead, TRUE);
+                r = -4;
             }
-        }
-        else if (waitResult == WAIT_TIMEOUT) {
-            CancelIoEx(deviceHandle, &overlapped);
-            r = -4;
         } else
             r = -5;
     }
@@ -413,7 +380,9 @@ int UsbPrinter::read(std::string &retVal) {
     int bytesRead = 0;
     r = libusb_bulk_transfer(deviceHandle, 0x81, receivedData, sizeof(receivedData), &bytesRead, 1000); // 1s
 #endif
-    retVal = std::string(receivedData, bytesRead);
+
+    if (r == 0 && bytesRead > 0)
+        retVal = std::string(receivedData, bytesRead);
     return r;
 }
 
@@ -422,11 +391,9 @@ UsbPrinter::UsbPrinter(
 )
     : ctx(value.ctx), name(value.name), properties(value.properties), deviceHandle(value.deviceHandle)
 {
-    open();
 }
 
 UsbPrinter::~UsbPrinter() {
-    close();
 }
 
 #ifdef TARGET_WINDOWS
@@ -435,7 +402,7 @@ static std::string wcharToUtf8(
 )
 {
     if (!src)
-        return "";
+        return {};
     int sizeNeeded = WideCharToMultiByte(CP_UTF8, 0, src, -1, nullptr, 0, nullptr, nullptr);
     if (sizeNeeded <= 0)
         return "";
@@ -470,4 +437,30 @@ UsbPrinterProperties::UsbPrinterProperties(
     dpi(value.dpi), width(value.width), height(value.height)
 {
 
+}
+
+std::string escapeQuotes(
+    const std::string &s
+) {
+    std::string r;
+    r.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '"')
+            r += R"(\")";
+        else
+            r += c;
+    }
+    return r;
+}
+
+std::string trimSpaces(
+    const std::string &s
+) {
+    const std::string_view whitespace = " \t\n\r\f\v";
+    const size_t start = s.find_first_not_of(whitespace);
+    if (start == std::string_view::npos)
+        return {};
+
+    const size_t end = s.find_last_not_of(whitespace);
+    return s.substr(start, end - start + 1);
 }

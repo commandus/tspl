@@ -51,6 +51,8 @@ public:
     UsbPrinterName(uint16_t aVid, uint16_t aPid, const std::string &path);
     UsbPrinterName(uint16_t aVid, uint16_t aPid, const std::string &path, const std::string &name);
     UsbPrinterName(const UsbPrinterName &name);
+
+    bool operator ==(const std::string &name) const;
 };
 
 /**
@@ -61,8 +63,8 @@ public:
  * @see UsbPrinterName
  */
 int findUsbPrinters(
-        CTX *ctx,
-        std::vector<UsbPrinterName> &retVal
+    CTX *ctx,
+    std::vector<UsbPrinterName> &retVal
 );
 
 /**
@@ -111,5 +113,18 @@ public:
     int readProperties();
     int readUsbName(std::string &retVal);
 };
+
+/**
+ * Helper function escapes " to \"
+ * @param s input string
+ * @return escaped string
+ */
+std::string escapeQuotes(
+    const std::string &s
+);
+
+std::string trimSpaces(
+    const std::string &s
+);
 
 #endif
