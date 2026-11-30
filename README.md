@@ -1,4 +1,25 @@
+# tspl
 
+Print image to the TSPL USB thermoprinter   
+
+Options:
+
+- -v verbose
+- -p P1 select printer by name
+- -s 40x30 width and height in mm
+- -g 2 gap height in mm
+- -t Text print text label
+
+Example:
+```shell
+tspl -v -s 40x30 -p "P1" ../tests/favicon-32x32.png
+```
+
+Supported PNG formats:
+
+- sRGB 8 bits per channel
+- RGB 8 bits per channel
+- grayscale 8 bits per channel. 1,2,4,8,18
 
 ## Linux
 
