@@ -21,6 +21,28 @@ Supported PNG formats:
 - RGB 8 bits per channel
 - grayscale 8 bits per channel
 
+## Windows
+
+Do not install manufacturer specific printer driver.
+
+After printer is connected to the USB port Windows assign usbprint.sys driver for 
+device class with GUID:
+
+```
+{28d78fad-5a12-11D1-ae5b-0000f803a8c2}
+```
+
+Program find out connected devices in this class with device name such:
+```
+\\?\USB#VID_0483&PID_5720#USB001#{28D78FAD-5A12-11D1-AE5B-0000F803A8C2}
+```
+
+where 
+- {28D78FAD-5A12-11D1-AE5B-0000F803A8C2} is device class
+- VID_0483 is USB vendor identifier 
+- PID_5720 is USB product identifier
+- #USB001 is USB port number
+- 
 ## Linux
 
 ```shell
@@ -87,6 +109,6 @@ WPNG is a public domain (CC0) header-only PNG library written in C99/C++11.
 
 ## References
 
-(How to send data to usb printers under Windows)[https://web.archive.org/web/20130126085547/http://peter.skarpetis.com/wiki/index.php/Usbprint.sys]
-()[https://web.archive.org/web/20130126085547/http://blog.peter.skarpetis.com/wp-content/images/usbprint.c]
+- [How to send data to usb printers under Windows](https://web.archive.org/web/20130126085547/http://peter.skarpetis.com/wiki/index.php/Usbprint.sys)
+- [usbprint.c](https://web.archive.org/web/20130126085547/http://blog.peter.skarpetis.com/wp-content/images/usbprint.c)
 
