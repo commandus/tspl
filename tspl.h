@@ -5,6 +5,8 @@
 #include <vector>
 #include <cstdint>
 
+#define _(String) (String)
+
 /**
  * CTX is an "printer system context"
  * In the Linux CTX is USB library context getting in the library initialization:

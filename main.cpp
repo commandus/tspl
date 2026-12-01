@@ -11,8 +11,6 @@
 #include <libusb-1.0/libusb.h>
 #endif
 
-#define _(String) (String)
-
 #include "argtable3/argtable3.h"
 #include "image-loader.h"
 #include "tspl-image-from-file.h"

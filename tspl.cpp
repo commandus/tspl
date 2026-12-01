@@ -1,5 +1,6 @@
 #include "tspl.h"
 #include <algorithm>
+#include <iostream>
 #include <sstream>
 #include <csignal>
 
@@ -218,19 +219,19 @@ int UsbPrinter::open()
         return -1;
     interfaceNumber = 0;
     if (libusb_kernel_driver_active(deviceHandle, interfaceNumber) == 1) {
-        std::cout << "Kernel driver activated. Trying to deactivate driver.." << std::endl;
+        std::cout << _("Kernel driver activated. Trying to deactivate driver..") << std::endl;
         int deactivateErrorCode = libusb_detach_kernel_driver(deviceHandle, interfaceNumber);
         if (deactivateErrorCode == 0) {
-            std::cout << "Kernel driver deactivated successfully." << std::endl;
+            std::cout << _("Kernel driver deactivated successfully.") << std::endl;
         } else {
-            std::cerr << "Kernel driver deactivation error " << deactivateErrorCode << std::endl;
+            std::cerr << _("Kernel driver deactivation error ") << deactivateErrorCode << std::endl;
             return deactivateErrorCode;
         }
     }
 
     int r = libusb_claim_interface(deviceHandle, interfaceNumber);
     if (r < 0) {
-        std::cerr << "Claim interface error (" << r << ")." << std::endl;
+        std::cerr << _("Claim interface error (") << r << ")." << std::endl;
         return -1;
     }
 
@@ -378,7 +379,7 @@ int UsbPrinter::read(
 #endif
 #ifdef TARGET_LINUX
     int bytesRead = 0;
-    r = libusb_bulk_transfer(deviceHandle, 0x81, receivedData, sizeof(receivedData), &bytesRead, 1000); // 1s
+    int r = libusb_bulk_transfer(deviceHandle, 0x81, (unsigned char *) receivedData, sizeof(receivedData), &bytesRead, 1000); // 1s
 #endif
 
     if (r == 0 && bytesRead > 0)

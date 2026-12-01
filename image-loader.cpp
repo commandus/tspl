@@ -1,5 +1,6 @@
 #include <filesystem>
 #include <fstream>
+#include <cstring>
 #include "image-loader.h"
 
 ImageData::ImageData()
@@ -75,7 +76,6 @@ void sRgb82TsplBitmap(
     size_t bitmapBytes = (size_t) widthBytes * dstMonochrome.height;
     dstMonochrome.buffer = (void*) malloc(bitmapBytes);
     memset(dstMonochrome.buffer, 0xff, bitmapBytes);
-
 
     switch (srcSRgb8.bytesPerPixel) {
         case 1: {
