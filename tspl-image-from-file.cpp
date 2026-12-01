@@ -10,7 +10,7 @@ ImageData* tsplImageFromFile(
     int r = png.loadFile(&srgb8, pngFileName);
     if (r < 0)
         return nullptr;
-    ImageData* tsplBitmap = new ImageData;
+    auto* tsplBitmap = new ImageData;
     sRgb82TsplBitmap(*tsplBitmap, srgb8);
     return tsplBitmap;
 }

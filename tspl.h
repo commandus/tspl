@@ -63,7 +63,7 @@ public:
  * @see UsbPrinterName
  */
 int findUsbPrinters(
-    CTX *ctx,
+        [[maybe_unused]] CTX *ctx,
     std::vector<UsbPrinterName> &retVal
 );
 
@@ -105,9 +105,9 @@ public:
     virtual ~UsbPrinter();
     int open();
     void close();
-    int write(const void* buffer, size_t len);
+    int write(const void* buffer, size_t len) const;
     int write(const std::string &value);
-    void delay();
+    static void delay();
     int read(std::string& retVal);
     int query(std::string& retVal, const std::string& request);
     int readProperties();

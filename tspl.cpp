@@ -63,7 +63,7 @@ int findUsbPrinters(
 
 #ifdef TARGET_WINDOWS
 int findUsbPrinters(
-    CTX *ctx,
+    [[maybe_unused]] CTX *ctx,
     std::vector<UsbPrinterName> &retVal
 )
 {
@@ -289,7 +289,7 @@ int UsbPrinter::readProperties() {
 int UsbPrinter::write(
     const void* buffer,
     size_t len
-)
+) const
 {
 #ifdef TARGET_WINDOWS
     DWORD bytesWritten;

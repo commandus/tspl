@@ -14,7 +14,7 @@ ImageData::ImageData(
     uint8_t bp,
     bool is16
 )
-    : buffer(src), width(w), height(h), bytesPerPixel(bp), is16bits(is16bits)
+    : buffer(src), width(w), height(h), bytesPerPixel(bp), is16bits(is16)
 {
 }
 
@@ -71,7 +71,7 @@ void sRgb82TsplBitmap(
     dstMonochrome.width = srcSRgb8.width;
     dstMonochrome.height = srcSRgb8.height;
     dstMonochrome.bytesPerPixel = 1;
-    int widthBytes = (dstMonochrome.width + 7) / 8;
+    uint32_t widthBytes = (dstMonochrome.width + 7) / 8;
     size_t bitmapBytes = (size_t) widthBytes * dstMonochrome.height;
     dstMonochrome.buffer = (void*) malloc(bitmapBytes);
     memset(dstMonochrome.buffer, 0xff, bitmapBytes);
@@ -85,7 +85,7 @@ void sRgb82TsplBitmap(
                 for (int x = 0; x < dstMonochrome.width; x++) {
                     uint8_t gray = *s;
                     if (gray < 128) {
-                        int byteIndex = y * widthBytes + (x / 8);
+                        int byteIndex = y * (int) widthBytes + (x / 8);
                         int bitPosition = 7 - (x % 8);
                         ((uint8_t *) dstMonochrome.buffer)[byteIndex] &= ~(1 << bitPosition);
                     }
@@ -99,9 +99,9 @@ void sRgb82TsplBitmap(
             Rgb8 *s = ((Rgb8 *) srcSRgb8.buffer);
             for (int y = 0; y < dstMonochrome.height; y++) {
                 for (int x = 0; x < dstMonochrome.width; x++) {
-                    uint8_t gray = (uint8_t) ((54 * s->r + 183 * s->g + 19 * s->b) >> 8);
+                    auto gray = (uint8_t) ((54 * s->r + 183 * s->g + 19 * s->b) >> 8);
                     if (gray < 128) {
-                        int byteIndex = y * widthBytes + (x / 8);
+                        int byteIndex = y * (int) widthBytes + (x / 8);
                         int bitPosition = 7 - (x % 8);
                         ((uint8_t *) dstMonochrome.buffer)[byteIndex] &= ~(1 << bitPosition);
                     }
@@ -114,11 +114,11 @@ void sRgb82TsplBitmap(
             SRgb8 *s = ((SRgb8 *) srcSRgb8.buffer);
             for (int y = 0; y < dstMonochrome.height; y++) {
                 for (int x = 0; x < dstMonochrome.width; x++) {
-                    uint8_t gray = (uint8_t) ((54 * s->r + 183 * s->g + 19 * s->b) >> 8);
+                    auto gray = (uint8_t) ((54 * s->r + 183 * s->g + 19 * s->b) >> 8);
                     uint8_t alpha = s->s;
                     gray = (uint8_t) ((gray * alpha + 255 * (255 - alpha)) / 255);
                     if (gray < 128) {
-                        int byteIndex = y * widthBytes + (x / 8);
+                        int byteIndex = y * (int) widthBytes + (x / 8);
                         int bitPosition = 7 - (x % 8);
                         ((uint8_t *) dstMonochrome.buffer)[byteIndex] &= ~(1 << bitPosition);
                     }

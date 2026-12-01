@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     struct arg_file *a_file_name = arg_file0(nullptr, nullptr, _("<PNG file name>"), _("PNG image file name"));
     struct arg_str *a_size = arg_str0("s", "size", _("<WxH >"), _("width x height in mm. Default 40x30"));
     struct arg_int *a_gap = arg_int0("g", "gap", _("<height >"), _("gap height in mm. Default 2."));
-    struct arg_str *a_str = arg_strn("t", "text", _("<text>"), 0, 1, _("Text line to print"));
+    struct arg_str *a_str = arg_strn("t", "text", _("<text>"), 0, 100, _("Text line to print"));
     struct arg_lit *a_verbose = arg_litn("v", "verbose", 0, 1, _("-v verbose"));
     struct arg_lit *a_help = arg_lit0("h", "help", _("Show this help"));
     struct arg_end *a_end = arg_end(20);
