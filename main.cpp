@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
 
     std::vector<UsbPrinterName> printerNames;
     if (findUsbPrinters(ctx, printerNames) <= 0) {
-        std::cerr << "Printer not found" << std::endl;
+        std::cerr << _("Printer not found") << std::endl;
         exit(0);
     }
     std::vector<UsbPrinter> printers;
@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
         }
     }
     if (printers.empty()) {
-        std::cerr << "Printer not found" << std::endl;
+        std::cerr << _("Printer not found") << std::endl;
         exit(0);
     }
     const std::string tsplPrefix = "SIZE " + std::to_string(width) + " mm, "
