@@ -1,4 +1,3 @@
-#include <iostream>
 #include "tspl-image-from-file.h"
 
 ImageData* tsplImageFromFile(

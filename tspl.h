@@ -129,4 +129,8 @@ std::string trimSpaces(
     const std::string &s
 );
 
+std::string toUpper(
+    std::string s
+);
+
 #endif

@@ -10,6 +10,9 @@
 #include <initguid.h>
 #include <hidsdi.h>
 DEFINE_GUID(GUID_DEVINTERFACE_USBPRINT, 0x28d78fad, 0x5a12, 0x11D1, 0xae, 0x5b, 0x00, 0x00, 0xf8, 0x03, 0xa8, 0xc2);
+#else
+#include <vector>
+#include <libusb-1.0/libusb.h>
 #endif
 
 enum TSPL_COMMAND {
@@ -52,13 +55,209 @@ std::string cmdString(TSPL_COMMAND cmd) {
 }
 
 #ifdef TARGET_LINUX
+
+// IEEE 1284 Device ID for USB Printer Class
+std::string getIeee1284DeviceId(libusb_device_handle* handle, int interface_num) {
+    if (!handle)
+        return "";
+    std::vector<uint8_t> buffer(1024, 0);
+    // Printer Class: wIndex,  alt_setting
+    int alt_setting = 0;
+    uint16_t wIndex = static_cast<uint16_t>((interface_num << 8) | (alt_setting & 0xFF));
+
+    int len = libusb_control_transfer(
+            handle,
+            0xa1,   // Device-to-Host | Class | Interface
+            0x00,      // GET_DEVICE_ID
+            0,          // config index
+            wIndex,
+            buffer.data(),
+            static_cast<uint16_t>(buffer.size()),
+            1000
+    );
+
+    if (len <= 2)
+        return "";
+
+    // big-endian 2 bytes long length
+    uint16_t total_len = (static_cast<uint16_t>(buffer.at(0)) << 8) | buffer.at(1);
+
+    size_t actual_len = static_cast<size_t>(len);
+    size_t str_len = (total_len >= 2 && total_len <= actual_len) ? (total_len - 2) : (actual_len - 2);
+    std::string id(reinterpret_cast<char*>(buffer.data() + 2), str_len);
+    while (!id.empty() && id.back() == '\0') {
+        id.pop_back();
+    }
+    return id;
+}
+
+// Get string descriptors such Manufacturer, Product
+std::string getStringDescriptor(libusb_device_handle* handle, uint8_t desc_index) {
+    if (!handle || desc_index == 0)
+        return "";
+    // USB string descriptor max length is 255 bytes
+    std::vector<unsigned char> buffer(256, 0);
+
+    int len = libusb_get_string_descriptor_ascii(
+            handle,
+            desc_index,
+            buffer.data(),
+            static_cast<int>(buffer.size())
+    );
+
+    if (len <= 0)
+        return "";
+    std::string result(reinterpret_cast<char*>(buffer.data()), static_cast<size_t>(len));
+    return trimSpaces(result);
+}
+
+bool isTsplPrinterByDescriptors(
+    libusb_device* dev,
+    const libusb_device_descriptor& desc,
+    int interface_num
+) {
+    libusb_device_handle* handle = nullptr;
+    if (libusb_open(dev, &handle) != 0)
+        return false;
+
+    std::string manufacturer = toUpper(getStringDescriptor(handle, desc.iManufacturer));
+    std::string product = toUpper(getStringDescriptor(handle, desc.iProduct));
+    std::string deviceId = toUpper(getIeee1284DeviceId(handle, interface_num));
+
+    libusb_close(handle);
+
+    // 1. Check CMD in the IEEE 1284
+    if (deviceId.find("CMD:TSPL") != std::string::npos ||
+        deviceId.find("TSPL2") != std::string::npos) {
+        return true;
+    }
+
+    // 2. Check TSPL printer brand name
+    const std::vector<std::string> knownBrands = {
+        "TSC", "XPRINTER", "GODEX", "GAINSCHA", "G-PRINTER", "HPRT", "ATOL", "MERTECH"
+    };
+
+    for (const auto& brand : knownBrands) {
+        if (manufacturer.find(brand) != std::string::npos
+            || product.find(brand) != std::string::npos
+            || deviceId.find(brand) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+
+
+/**
+ * Find IN, OUT endpoints
+ * @param dev USB device
+ * @param ep_in return IN endpoint if found
+ * @param ep_out return OUT endpoint if found
+ * @param interface_num return USB interface number
+ * @return true if found
+ */
+bool findPrinterEndpoints(
+    libusb_device* dev,
+    uint8_t& ep_in,
+    uint8_t& ep_out,
+    int& interface_num
+) {
+    libusb_config_descriptor* config = nullptr;
+    // get device configuration
+    if (libusb_get_active_config_descriptor(dev, &config) != 0)
+        return false;
+
+    bool found = false;
+    for (int i = 0; i < config->bNumInterfaces; ++i) {
+        const libusb_interface& iface = config->interface[i];
+        for (int j = 0; j < iface.num_altsetting; ++j) {
+            const libusb_interface_descriptor& desc = iface.altsetting[j];
+
+            // Check printer class (0x07)
+            if (desc.bInterfaceClass == LIBUSB_CLASS_PRINTER) {
+                interface_num = desc.bInterfaceNumber;
+                ep_in = 0;
+                ep_out = 0;
+
+                for (int k = 0; k < desc.bNumEndpoints; ++k) {
+                    const libusb_endpoint_descriptor& ep = desc.endpoint[k];
+                    if ((ep.bmAttributes & LIBUSB_TRANSFER_TYPE_MASK) == LIBUSB_TRANSFER_TYPE_BULK) {
+                        if (ep.bEndpointAddress & LIBUSB_ENDPOINT_DIR_MASK) {
+                            ep_in = ep.bEndpointAddress;
+                        } else {
+                            ep_out = ep.bEndpointAddress;
+                        }
+                    }
+                }
+                if (ep_in != 0 && ep_out != 0) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found)
+            break;
+    }
+    libusb_free_config_descriptor(config);
+    return found;
+}
+
+
+
+
 int findUsbPrinters(
     CTX *ctx,
     std::vector<UsbPrinterName> &retVal
 )
 {
-    retVal.emplace_back(0x0483, 0x5720,"", "P1");
-    return 1;
+    libusb_device** devs = nullptr;
+    ssize_t cnt = libusb_get_device_list(ctx, &devs);
+    if (cnt < 0)
+        return 0;
+
+    for (ssize_t i = 0; i < cnt; ++i) {
+        libusb_device* dev = devs[i];
+        libusb_device_descriptor desc;
+        if (libusb_get_device_descriptor(dev, &desc) != 0)
+            continue;
+
+        uint8_t ep_in = 0;
+        uint8_t ep_out = 0;
+        int interface_num = 0;
+
+        if (findPrinterEndpoints(dev, ep_in, ep_out, interface_num)) {
+            libusb_device_handle* handle = nullptr;
+            if (libusb_open(dev, &handle) == 0) {
+                // Turn off kernel driver if attached
+                bool kernel_driver_detached = false;
+                if (libusb_kernel_driver_active(handle, interface_num) == 1) {
+                    if (libusb_detach_kernel_driver(handle, interface_num) == 0) {
+                        kernel_driver_detached = true;
+                    }
+                }
+
+                if (libusb_claim_interface(handle, interface_num) == 0) {
+                    // FOUND
+                    libusb_config_descriptor* config = nullptr;
+                    // get device descriptor
+                    libusb_device_descriptor desc {};
+                    if (libusb_get_device_descriptor(devs[i], &desc) == 0) {
+                        std::string name = getStringDescriptor(handle, desc.iProduct);
+                        retVal.emplace_back(desc.idVendor, desc.idProduct, name, "");
+                    }
+                    libusb_release_interface(handle, interface_num);
+                }
+
+                if (kernel_driver_detached) {
+                    libusb_attach_kernel_driver(handle, interface_num);
+                }
+                libusb_close(handle);
+            }
+        }
+    }
+    libusb_free_device_list(devs, 1);
+    // retVal.emplace_back(0x0483, 0x5720,"", "P1");
+    return retVal.size();
 }
 #endif
 
@@ -88,8 +287,7 @@ int findUsbPrinters(
         if (SetupDiGetDeviceInterfaceDetailA(hDevInfo, &interfaceData, detailData, detailSize, nullptr, nullptr)) {
             std::string path(detailData->DevicePath);
 
-            std::string pathUpper = path;
-            std::transform(pathUpper.begin(), pathUpper.end(), pathUpper.begin(), ::toupper);
+            std::string pathUpper = toUpper(path);
 
             // Check path must looks like:
             // \\?\USB#VID_0483&PID_5720#USB001#{28D78FAD-5A12-11D1-AE5B-0000F803A8C2}
@@ -170,14 +368,7 @@ UsbPrinterName::UsbPrinterName(
 bool UsbPrinterName::operator==(
     const std::string &cmpName
 ) const {
-    std::string upperP(cmpName);
-    std::transform(upperP.begin(), upperP.end(), upperP.begin(),
-    [](unsigned char c) { return std::toupper(c); });
-
-    std::string upperName(name);
-    std::transform(upperName.begin(), upperName.end(), upperName.begin(),
-    [](unsigned char c) { return std::toupper(c); });
-    return upperP == upperName;
+    return toUpper(cmpName) == toUpper(name);
 }
 
 UsbPrinter::UsbPrinter(
@@ -464,4 +655,12 @@ std::string trimSpaces(
 
     const size_t end = s.find_last_not_of(whitespace);
     return s.substr(start, end - start + 1);
+}
+
+std::string toUpper(
+    std::string s
+) {
+    std::transform(s.begin(), s.end(), s.begin(),
+    [](unsigned char c) { return std::toupper(c); });
+    return s;
 }
